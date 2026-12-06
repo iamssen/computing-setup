@@ -51,4 +51,4 @@ SSH 세션에서 로그인 키체인이 잠겨 있으면 `setup-dagu`, `update-d
 `quota_low`는 알림 없이 `~/.local/state/computing-setup/codexbar/`에 표시만 남기므로, `quota_low` 규칙도 함께 만든다.
 `quota_low`의 threshold는 사용한 비율(0~1)이다. 비워 두면 CodexBar 알림 설정의 남은 사용량 기준(기본 50%, 20%)을 쓴다.
 
-세팅 순서와 배경은 [기기 세팅.md](기기%20세팅.md)와 [구현 기술 상세](구현%20기술%20상세/)에 있다.
+세팅 순서와 배경은 [기기 세팅.md](기기%20세팅.md)와 [setup](setup/)에 있다.

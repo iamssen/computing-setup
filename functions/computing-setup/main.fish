@@ -2,7 +2,7 @@
 # 점검만 하고 아무것도 변경하지 않는다. 실행할 명령을 [Action] 줄로 안내한다.
 
 # 인증서 갱신 방법을 적어 둔 문서들의 디렉토리.
-set -l docs (path resolve (status dirname)/../..)/'구현 기술 상세'
+set -l docs (path resolve (status dirname)/../..)/setup
 
 # ── 출력 ─────────────────────────────────────────────────────────────
 
