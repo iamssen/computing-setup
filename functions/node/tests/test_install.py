@@ -29,10 +29,16 @@ class NodeInstallTests(unittest.TestCase):
         self.fixture = self.root / "releases"
         self.fixture.mkdir()
         self.script = FUNCTION_DIR / "main.sh"
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.dagu = self.commands / "dagu"
         self.env = dict(os.environ, PATH=str(self.commands) + ":/usr/bin:/bin:/usr/sbin:/sbin",
+                        HOME=str(self.home), COMPUTING_SETUP_DAGU_BIN=str(self.dagu),
                         COMPUTING_SETUP_NODE_BIN=str(self.target),
                         TEST_TARGET=str(self.target), TEST_EVENTS=str(self.events),
                         TEST_RELEASES=str(self.fixture))
+        # Dagu step 안에서 테스트를 돌려도 pm2 wrapper의 동작이 바뀌지 않게 한다.
+        self.env.pop("DAG_RUN_ID", None)
         for version in ("v26.3.0", "v26.8.0", "v27.3.0", "v21.7.3"):
             self.make_release(version)
         self.alias("latest", "v27.3.0")
@@ -83,6 +89,11 @@ class NodeInstallTests(unittest.TestCase):
                 events.write("pm2:update\n")
             if os.environ.get("TEST_PM2_FAIL"):
                 sys.exit(1)
+        ''')
+        self.make_command("dagu", r'''
+            import os, sys
+            with open(os.environ["TEST_EVENTS"], "a") as events:
+                events.write("dagu:" + " ".join(sys.argv[1:]) + "\n")
         ''')
 
     def make_command(self, name, body):
@@ -260,6 +271,18 @@ class NodeInstallTests(unittest.TestCase):
         result = self.run_fish("install-node latest", TEST_INSTALL_FAIL="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.log().count("pm2:update"), 1)
+
+    @unittest.skipUnless(shutil.which("fish"), "Fish is required")
+    def test_pm2_update_goes_through_dagu_when_the_dag_is_installed(self):
+        # pm2-update DAG를 설치한 기기에서는 pm2 daemon을 셸이 아니라 Dagu가 다시 띄운다.
+        dags = self.home / ".config/dagu/dags"
+        dags.mkdir(parents=True)
+        (dags / "computing-setup-pm2-update.yaml").write_text("steps: []\n")
+        self.install_old()
+        self.assert_success(self.run_fish("install-node latest-v26.x"))
+        self.assertIn("install:v26.8.0", self.log())
+        self.assertIn("dagu:enqueue computing-setup-pm2-update", self.log())
+        self.assertNotIn("pm2:update", self.log())
 
     @unittest.skipUnless(shutil.which("fish"), "Fish is required")
     def test_fish_requires_a_release_and_rejects_options(self):

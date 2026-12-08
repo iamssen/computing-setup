@@ -23,6 +23,8 @@ source functions.fish
 | `check-dagu-update` | Dagu 업데이트를 확인한다 |
 | `setup-dagu <host> <port>` | Dagu를 처음 설치하고 서비스로 등록한다 |
 | `update-dagu` | Dagu를 업데이트하고 서비스를 다시 시작한다 |
+| `install-dagu-dags` | [dags](dags/)의 DAG를 Dagu에 설치한다 |
+| `pm2 ...` | pm2 wrapper. DAG를 설치한 기기에서는 pm2 daemon을 Dagu로만 띄운다 (아래 참고) |
 | `pushover <channel> "message"` | 아이폰으로 알림을 보낸다 |
 | `validate-signing-identity <identity>` | 코드 서명 인증서가 유효한지 확인한다 |
 
@@ -40,6 +42,37 @@ SSH 세션에서 로그인 키체인이 잠겨 있으면 `setup-dagu`, `update-d
 
 `computing-setup`의 Certificates 섹션은 `SIGNING_IDENTITY`의 코드 서명 인증서와 `~/Certifications/*.pem`(mkcert 인증서,
 `rootCA.pem`)이 만료되기까지 남은 날을 보여준다. 30일 이하로 남았거나 만료되었으면 갱신 방법을 적은 문서를 여는 명령을 안내한다.
+
+## Dagu DAG
+
+맥미니 서버에서만 설치한다. `install-dagu-dags`가 `dags/<이름>.yaml`을 `~/.config/dagu/dags/computing-setup-<이름>.yaml`로
+복사하고 `working_dir`(이 저장소)와 `group: computing-setup`을 덧붙인다. 내용이 바뀐 DAG만 다시 쓰고,
+`dags/`에서 사라진 `computing-setup-*.yaml`은 지운다.
+
+| DAG | 하는 일 |
+| --- | --- |
+| `computing-setup-deploy` | 10분마다 원격 브랜치의 새 커밋을 fast-forward로 받고 DAG를 다시 설치한다 |
+| `computing-setup-pm2-update` | 예약 없음. `pm2 update`로 pm2 daemon을 다시 띄운다. Dagu 웹 화면에서 직접 실행할 수도 있다 |
+
+## pm2 daemon은 Dagu로만 띄운다
+
+macOS는 Dropbox 같은 보호 폴더의 접근 권한을 프로세스를 띄운 앱 기준으로 판정한다.
+SSH나 Terminal에서 pm2 daemon을 띄우면 daemon과 그 앱들이 그 앱(SSH, Terminal)의 권한을 물려받는다.
+SSH에는 Dropbox 권한이 없어 앱이 `EPERM`으로 실패하고, Terminal에서 띄우면 Terminal에도 따로 권한을 줘야 한다.
+그래서 daemon은 이미 권한을 가진 Dagu에서만 띄운다.
+
+`computing-setup-pm2-update` DAG가 설치된 기기에서는 fish의 `pm2` wrapper가 다음처럼 동작한다.
+DAG가 없는 기기(맥북)와 Dagu step 안에서는 pm2를 그대로 실행한다.
+
+| 명령 | 동작 |
+| --- | --- |
+| `pm2 update`, `pm2 resurrect` | `dagu enqueue computing-setup-pm2-update`로 넘긴다. Dagu 서비스가 꺼내 실행한다 |
+| `pm2 kill` | 막는다. 다음 pm2 명령이 이 셸에서 daemon을 새로 띄우기 때문이다 |
+| 그 밖의 명령 | daemon이 떠 있으면 그대로 실행하고, 없으면 막는다. 없을 때 실행하면 이 셸에서 daemon이 뜬다 |
+
+`dagu start`가 아니라 `dagu enqueue`를 쓴다. `dagu start`는 명령을 실행한 셸 안에서 DAG를 돌려 그 셸의 권한을 물려받는다.
+막힌 명령을 꼭 실행해야 하면 `command pm2 ...`로 wrapper를 건너뛴다.
+`install-node`가 Node.js 버전을 바꾼 뒤 실행하는 `pm2 update`도 이 wrapper를 거친다.
 
 ## CodexBar hook
 

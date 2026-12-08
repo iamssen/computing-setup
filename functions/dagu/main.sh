@@ -3,6 +3,8 @@
 #   main.sh check                  업데이트 가능 여부를 출력한다
 #   main.sh setup <host> <port>    최초 설치: 바이너리 설치 + LaunchAgent 등록
 #   main.sh update                 업데이트: 바이너리 교체 + 서비스 재시작
+#   main.sh install-dags           저장소의 dags/*.yaml을 Dagu DAG 디렉토리에 설치한다
+#   main.sh enqueue <dag>          Dagu 서비스가 실행하도록 DAG 실행을 queue에 넣는다
 #
 # GitHub 릴리스 바이너리를 SIGNING_IDENTITY 인증서로 다시 서명해서 설치한다.
 # 서명이 같아야 업데이트 후에도 macOS 보안 권한이 유지되기 때문이다.
@@ -25,6 +27,13 @@ service_domain=gui/$(id -u)
 service_target=$service_domain/$label
 login_keychain=$HOME/Library/Keychains/login.keychain-db
 
+# 이 저장소의 DAG 원본과 설치 위치. 설치한 DAG는 이름 앞에 dag_prefix를 붙이고 dag_group으로 묶는다.
+repo_dir=$(cd "$script_dir/../.." && pwd -P)
+dag_source_dir=$repo_dir/dags
+dag_dir=$HOME/.config/dagu/dags
+dag_group=computing-setup
+dag_prefix=computing-setup-
+
 # ── 실행 상태 ────────────────────────────────────────────────────────
 
 mode=      # check | setup | update
@@ -43,6 +52,7 @@ plist_created=false        # 이번 실행에서 LaunchAgent plist를 만들었�
 service_was_loaded=false   # 시작 시점에 서비스가 등록되어 있었는지
 service_touched=false      # 이번 실행에서 서비스를 내리거나 올렸는지
 committed=false            # 모든 단계가 끝나 되돌릴 필요가 없는지
+staged_dag=                # install-dags가 쓰는 중인 DAG 임시 파일. 실패하면 지운다
 
 # ── 종료 처리 ────────────────────────────────────────────────────────
 
@@ -457,6 +467,67 @@ cmd_update() {
     echo "Installed Dagu $latest and started the start-all service."
 }
 
+cmd_install_dags() {
+    (( $# == 0 )) || usage_error 'install-dagu-dags'
+    local source name target installed=$'\n' changed=0
+
+    # 1. 원본을 모두 확인한 뒤에 설치한다. working_dir와 group은 설치할 때 넣으므로 원본에 두지 않는다.
+    for source in "$dag_source_dir"/*.yaml; do
+        [[ -f $source ]] || fail "No DAG definitions found in $dag_source_dir"
+        if grep -qE '^(working_dir|group):' "$source"; then
+            fail "Remove working_dir and group from ${source##*/}. install-dagu-dags sets them."
+        fi
+    done
+    mkdir -p "$dag_dir"
+
+    # 2. 원본 뒤에 working_dir와 group을 덧붙인다. 경로는 작은따옴표 YAML 문자열로 감싼다.
+    #    내용이 같으면 쓰지 않는다. DAG 파일이 바뀔 때마다 Dagu가 정의를 다시 읽기 때문이다.
+    #    Dagu가 쓰다 만 파일을 읽지 않도록 .yaml이 아닌 임시 파일에 쓴 뒤 mv로 교체한다.
+    trap 'rm -f "$staged_dag"' EXIT
+    for source in "$dag_source_dir"/*.yaml; do
+        name=${source##*/}
+        target=$dag_dir/$dag_prefix$name
+        installed+=$dag_prefix$name$'\n'
+        staged_dag=$(mktemp "$dag_dir/.$dag_prefix${name%.yaml}.XXXXXX")
+        {
+            cat "$source"
+            printf '\nworking_dir: '\''%s'\''\ngroup: %s\n' "${repo_dir//\'/\'\'}" "$dag_group"
+        } > "$staged_dag"
+        if [[ -f $target ]] && cmp -s "$staged_dag" "$target"; then
+            rm -f "$staged_dag"
+        else
+            chmod 0644 "$staged_dag"
+            mv -f "$staged_dag" "$target"
+            echo "Installed: $target"
+            changed=1
+        fi
+        staged_dag=
+    done
+
+    # 3. dags/에서 사라진 DAG를 지운다. 접두사가 같은 이 저장소의 DAG만 대상으로 한다.
+    for target in "$dag_dir/$dag_prefix"*.yaml; do
+        [[ -f $target ]] || continue
+        if [[ $installed != *$'\n'${target##*/}$'\n'* ]]; then
+            rm -f "$target"
+            echo "Removed: $target"
+            changed=1
+        fi
+    done
+    if (( changed == 0 )); then
+        echo 'DAGs are up to date.'
+    fi
+}
+
+cmd_enqueue() {
+    (( $# == 1 )) || usage_error 'main.sh enqueue <dag>'
+    is_installed || fail 'Dagu is not installed. Run setup-dagu <host> <port> first.'
+    require_executable
+
+    # dagu start는 이 명령을 실행한 프로세스 안에서 DAG를 돌린다. 그러면 DAG가 이 셸(SSH 등)의 권한을 물려받는다.
+    # queue에 넣으면 Dagu 서비스가 꺼내 실행하므로 DAG는 Dagu의 권한으로 돈다.
+    "$dagu" enqueue "$1"
+}
+
 main() {
     local subcommand=${1:-}
     shift || true
@@ -464,7 +535,9 @@ main() {
         check) cmd_check "$@" ;;
         setup) cmd_setup "$@" ;;
         update) cmd_update "$@" ;;
-        *) usage_error 'main.sh <check | setup <host> <port> | update>' ;;
+        install-dags) cmd_install_dags "$@" ;;
+        enqueue) cmd_enqueue "$@" ;;
+        *) usage_error 'main.sh <check | setup <host> <port> | update | install-dags | enqueue <dag>>' ;;
     esac
 }
 

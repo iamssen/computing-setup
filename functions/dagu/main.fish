@@ -17,3 +17,7 @@ function update-dagu --description 'Update, verify, and restart Dagu' --inherit-
     set -lx SIGNING_IDENTITY "$SIGNING_IDENTITY"
     /bin/bash "$script" update $argv
 end
+
+function install-dagu-dags --description 'Install this repository DAGs into Dagu' --inherit-variable script
+    /bin/bash "$script" install-dags $argv
+end

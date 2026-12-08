@@ -1,0 +1,17 @@
+# computing-setup 저장소에 원격 브랜치의 새 커밋을 받고 dags/의 DAG를 다시 설치한다.
+# fast-forward만 하므로 로컬 커밋이 있거나 히스토리가 갈라졌으면 아무것도 바꾸지 않고 실패한다.
+# 설치는 내용이 바뀐 DAG만 다시 쓰므로 매번 실행한다. 설치가 한 번 실패해도 다음 주기에서 다시 시도된다.
+description: computing-setup 자동 배포
+schedule: '*/10 * * * *'
+# 놓친 주기는 보충하지 않는다. 다음 주기에서 최신 커밋을 받는다.
+catchup_window: ''
+shell: fish
+type: chain
+steps:
+  - id: pull
+    run: |
+      git fetch --quiet; or exit 1
+      git merge --ff-only --quiet '@{upstream}'
+
+  - id: install_dags
+    run: /bin/bash functions/dagu/main.sh install-dags

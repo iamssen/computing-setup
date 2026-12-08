@@ -1,0 +1,15 @@
+# pm2 daemon을 Dagu에서 다시 띄운다. 예약 없이 요청할 때만 실행한다.
+# macOS는 Dropbox 같은 보호 폴더의 접근 권한을 프로세스를 띄운 앱 기준으로 판정한다.
+# SSH나 Terminal에서 띄운 daemon은 그 앱의 권한을 물려받으므로, daemon은 항상 이 DAG로 띄워
+# Dagu의 권한 하나로 맞춘다. 셸의 pm2 wrapper, install-node, Dagu 웹 화면이 이 DAG를 실행한다.
+# pm2 update는 앱 목록을 저장하고 daemon을 다시 띄운 뒤 저장한 목록으로 앱을 복구한다.
+# daemon이 꺼져 있으면 빈 목록을 저장하지 않으므로, 이전에 저장한 목록으로 복구된다.
+description: pm2 daemon 재시작
+shell: fish
+handler_on:
+  failure:
+    run: "pushover system 'pm2 daemon 재시작 실패: Dagu 로그를 확인하세요.'"
+steps:
+  # 셸의 pm2 wrapper를 거치지 않고 pm2를 직접 실행한다.
+  - id: update
+    run: command pm2 update
