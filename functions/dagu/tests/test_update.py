@@ -247,7 +247,7 @@ class UpdaterTests(unittest.TestCase):
 
     def test_check_over_ssh_with_locked_keychain_prints_unlock_first(self):
         unlock = "[Unlock keychain] security unlock-keychain ~/Library/Keychains/login.keychain-db\n"
-        for ssh in ({"SSH_CONNECTION": "192.168.1.64 50000 192.168.1.10 22"}, {"SSH_TTY": "/dev/ttys001"}):
+        for ssh in ({"SSH_CONNECTION": "192.0.2.10 50000 192.0.2.20 22"}, {"SSH_TTY": "/dev/ttys001"}):
             ssh = dict(ssh, TEST_KEYCHAIN_LOCKED="1")
             with self.subTest(ssh=ssh):
                 self.target.unlink(missing_ok=True)
