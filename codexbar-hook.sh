@@ -8,10 +8,9 @@
 #
 # 리셋은 두 경로로 알아챈다. 먼저 온 쪽이 표시 파일을 지우므로 알림은 한 번만 간다.
 # - quota_reset: CodexBar가 리셋을 판정해서 보낸다. CodexBar 0.85.0은 resetsAt을 읽지 못하면 session 리셋을 보내지 않는다.
-# - usage_updated: 조회할 때마다 오는 사용량이 표시할 때보다 크게 낮아지면 리셋으로 본다.
-#   window 안에서 사용량은 줄지 않으므로 resetsAt 없이도 판정할 수 있다.
-#
-# 리셋 시각(CODEXBAR_RESET_AT)은 메시지에 덧붙이는 데만 쓰고, 알림을 보낼지 정하는 데는 쓰지 않는다.
+# - usage_updated: 조회할 때마다 오는 값을 표시할 때의 값과 비교한다.
+#   양쪽에 리셋 시각이 있으면 리셋 시각이 뒤로 넘어갔을 때 리셋으로 본다. 그대로면 사용량이 낮게 나와도 조회 오류로 본다.
+#   어느 한쪽에 없으면 사용량이 크게 낮아졌을 때 리셋으로 본다. window 안에서 사용량은 줄지 않기 때문이다.
 set -euo pipefail
 
 # CodexBar는 PATH를 거의 넘기지 않으므로 fish를 절대 경로로 찾는다. 변수는 테스트 전용이다.
@@ -27,6 +26,8 @@ WEEKLY_WINDOW_MINUTES=10080
 STALE_GRACE_SECONDS=3600
 # usage_updated의 사용량(0...1)이 표시할 때보다 이만큼 이상 낮으면 리셋으로 본다. 조회 값의 흔들림을 넘는 크기로 둔다.
 RESET_DROP=0.1
+# 리셋 시각이 표시할 때보다 이만큼(초)을 넘게 뒤로 가면 다음 window로 본다. 조회마다 생기는 오차를 넘는 크기로 둔다.
+RESET_AT_TOLERANCE_SECONDS=1800
 
 # 제공자 이름의 첫 글자를 대문자로 바꾼다(claude → Claude).
 provider_label() {
@@ -81,10 +82,15 @@ window_minutes() {
   esac
 }
 
-# 사용량이 높아졌다는 표시를 남긴다. 표시 파일에는 그때의 사용량을 적고, 파일의 수정 시각을 표시한 시각으로 쓴다.
+# 사용량이 높아졌다는 표시를 남긴다. 표시 파일의 첫 줄에는 그때의 사용량을, 둘째 줄에는 리셋 시각(epoch 초)을 적는다.
+# 리셋 시각이 없거나 읽을 수 없으면 둘째 줄을 비운다. 파일의 수정 시각은 표시한 시각으로 쓴다.
 mark_low() {
+  local reset_epoch=''
+  if [ -n "${CODEXBAR_RESET_AT:-}" ]; then
+    reset_epoch=$(iso_to_epoch "$CODEXBAR_RESET_AT") || reset_epoch=''
+  fi
   mkdir -p "$STATE_DIR"
-  printf '%s\n' "${CODEXBAR_USAGE_PERCENT:-}" >"$(marker_path "${CODEXBAR_WINDOW:-}")"
+  printf '%s\n%s\n' "${CODEXBAR_USAGE_PERCENT:-}" "$reset_epoch" >"$(marker_path "${CODEXBAR_WINDOW:-}")"
 }
 
 # 표시($1 window)가 있고 지금 window의 것이면 지우고 성공을 돌려준다. 표시가 없거나 오래됐으면 지우고 실패를 돌려준다.
@@ -112,13 +118,24 @@ consume_low_mark() {
   return 0
 }
 
-# 표시($1 window)가 있고 지금 사용량($2)이 표시할 때보다 RESET_DROP 이상 낮으면 성공을 돌려준다.
-# 표시에 사용량이 없으면(예전 형식) 판정하지 않고 quota_reset을 기다린다.
-usage_dropped() {
-  local marker current=$2
+# 표시($1 window)가 있고 지금 값(사용량 $2, 리셋 시각 $3)으로 보아 리셋됐으면 성공을 돌려준다.
+reset_detected() {
+  local marker current=$2 current_reset=${3:-}
   marker=$(marker_path "$1")
   [ -f "$marker" ] || return 1
 
+  # 리셋 시각은 사용량보다 확실한 근거이므로, 표시와 이벤트 양쪽에 있으면 이것만으로 판정한다.
+  local marked_reset current_epoch=''
+  marked_reset=$(sed -n 2p "$marker")
+  if [ -n "$current_reset" ]; then
+    current_epoch=$(iso_to_epoch "$current_reset") || current_epoch=''
+  fi
+  if [ -n "$marked_reset" ] && [ -n "$current_epoch" ]; then
+    [ "$current_epoch" -gt $((marked_reset + RESET_AT_TOLERANCE_SECONDS)) ]
+    return
+  fi
+
+  # 표시에 사용량이 없으면(예전 형식) 판정하지 않고 quota_reset을 기다린다.
   local marked
   marked=$(head -n 1 "$marker")
   is_fraction "$marked" || return 1
@@ -185,11 +202,11 @@ handle_usage_updated() {
   local provider
   provider=$(provider_label "${CODEXBAR_PROVIDER:-unknown}")
 
-  if usage_dropped session "${CODEXBAR_USAGE_PERCENT:-}" &&
+  if reset_detected session "${CODEXBAR_USAGE_PERCENT:-}" "${CODEXBAR_RESET_AT:-}" &&
     consume_low_mark session "${CODEXBAR_WINDOW_MINUTES:-}"; then
     send "$provider session quota reset"
   fi
-  if usage_dropped weekly "${CODEXBAR_SECONDARY_USAGE_PERCENT:-}" &&
+  if reset_detected weekly "${CODEXBAR_SECONDARY_USAGE_PERCENT:-}" "${CODEXBAR_SECONDARY_RESET_AT:-}" &&
     consume_low_mark weekly "${CODEXBAR_SECONDARY_WINDOW_MINUTES:-}"; then
     send "$provider weekly quota reset"
   fi

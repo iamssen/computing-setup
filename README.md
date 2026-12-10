@@ -82,9 +82,9 @@ DAG가 없는 기기(맥북)와 Dagu step 안에서는 pm2를 그대로 실행�
 
 리셋 알림은 그 window(session, weekly)에서 `quota_low`나 `quota_reached`가 먼저 왔을 때만 보낸다.
 `quota_low`는 알림 없이 `~/.local/state/computing-setup/codexbar/`에 표시만 남기므로, `quota_low` 규칙도 함께 만든다.
-리셋은 `quota_reset`과 `usage_updated` 두 이벤트로 알아채므로 두 규칙을 모두 만든다. `usage_updated`는 알림을 보내지 않고,
-사용량이 표시할 때보다 10%p 이상 떨어지면 리셋으로 본다. CodexBar가 session `resetsAt`을 읽지 못하면
-`quota_reset`이 오지 않기 때문이다.
+리셋은 `quota_reset`과 `usage_updated` 두 이벤트로 알아채므로 두 규칙을 모두 만든다. CodexBar가 리셋을 놓치면
+`quota_reset`이 오지 않기 때문이다. `usage_updated`는 알림을 보내지 않고 리셋 판정에만 쓴다.
+리셋 시각이 있으면 표시할 때보다 30분 넘게 뒤로 갔을 때, 없으면 사용량이 10%p 이상 떨어졌을 때 리셋으로 본다.
 `quota_low`의 threshold는 사용한 비율(0~1)이다. 비워 두면 CodexBar 알림 설정의 남은 사용량 기준(기본 50%, 20%)을 쓴다.
 
 세팅 순서와 배경은 [기기 세팅.md](기기%20세팅.md)와 [setup](setup/)에 있다.
