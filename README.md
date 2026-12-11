@@ -76,9 +76,10 @@ DAG가 없는 기기(맥북)와 Dagu step 안에서는 pm2를 그대로 실행�
 
 ## CodexBar hook
 
-[codexbar-hook.sh](codexbar-hook.sh)는 CodexBar의 이벤트(`quota_low`, `quota_reached`, `quota_reset` 등)를
+[codexbar-hook.fish](codexbar-hook.fish)는 CodexBar의 이벤트(`quota_low`, `quota_reached`, `quota_reset` 등)를
 `pushover system "<메시지>"`로 보낸다. CodexBar의 Settings > Hooks에서 규칙을 만들고 executable에 이 파일의
 절대 경로를 넣는다. arguments는 비워 두고, 제한 시간은 30초로 둔다.
+fish는 `/opt/homebrew/bin/fish`에 있어야 한다.
 
 리셋 알림은 그 window(session, weekly)에서 `quota_low`나 `quota_reached`가 먼저 왔을 때만 보낸다.
 `quota_low`는 알림 없이 `~/.local/state/computing-setup/codexbar/`에 표시만 남기므로, `quota_low` 규칙도 함께 만든다.
