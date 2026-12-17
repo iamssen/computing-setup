@@ -15,6 +15,7 @@ functions/
   <모듈>/
     main.fish                  fish 명령 정의 (필수)
     main.sh                    구현 스크립트 (선택)
+    *.swift                    main.sh가 실행하는 AppKit helper (선택, app-icons/icon.swift)
     tests/test_*.py            테스트
 ```
 
@@ -54,6 +55,13 @@ functions/
 - `set -e`에 기대는 함수를 `if`나 `||` 뒤에서 호출하지 않는다. 그 안에서도 `set -e`가 꺼진다.
 - 시스템을 변경하는 스크립트는 변경 전에 `trap`으로 정리·복구를 예약한다.
 
+### Swift
+
+- AppKit처럼 bash로 할 수 없는 macOS 프레임워크 작업만 모듈 안의 Swift 파일에 둔다. 인자 검증, 경로 상수, 설정 해석은 여전히 `main.sh`가 한다.
+- `main.sh`가 `swift "$helper" <서브커맨드> ...`로 실행한다. 컴파일하지 않는다. 시작에 0.3초쯤 걸린다.
+- 실패하면 이유를 stderr에 쓰고 `1`, 인자가 틀리면 `2`로 끝난다. 결과는 stdout의 마지막 줄로 돌려준다.
+- 경고 없이 컴파일되어야 한다(`swiftc -typecheck`). 경고는 실행할 때마다 stderr에 나온다.
+
 ## 종료 코드
 
 | 코드 | 의미 |
@@ -89,9 +97,33 @@ functions/
 for dir in functions/*/tests; python3 -m unittest discover -s $dir; or break; end
 ```
 
-- 코드를 고친 뒤에는 위 명령과 `fish_indent --check`, `bash -n`을 통과시킨다.
+- 코드를 고친 뒤에는 위 명령과 `fish_indent --check`, `bash -n`, Swift 파일이면 `swiftc -typecheck`를 통과시킨다.
 - 테스트는 네트워크와 시스템을 건드리지 않는다. `curl`, `sudo`, `launchctl` 같은 외부 명령은 `PATH` 앞에 둔 가짜 명령으로 바꾼다.
 - 설치 경로와 인증서 디렉토리는 스크립트를 고쳐 쓰지 않고 환경 변수로 바꾼다
-  (`COMPUTING_SETUP_NODE_BIN`, `COMPUTING_SETUP_DAGU_BIN`, `COMPUTING_SETUP_CERTIFICATES_DIR`). 이 변수들은 테스트 전용이다.
+  (`COMPUTING_SETUP_NODE_BIN`, `COMPUTING_SETUP_DAGU_BIN`, `COMPUTING_SETUP_CERTIFICATES_DIR`,
+  `COMPUTING_SETUP_APP_ICONS_DIR`). 이 변수들은 테스트 전용이다.
+- Swift helper는 가짜 `swift`로 바꿔 `main.sh`의 흐름을 검증한다. 실제 helper로는 파일만 쓰는 서브커맨드만 실행한다.
 - fish 명령은 `functions.fish`를 source해서 테스트한다. 모듈의 `main.fish`만 따로 source하면 `_shared`의 헬퍼가 없어 실패한다.
 - `fish -c`는 대화형이 아니라서 로더가 `conf.d`를 건드리지 않는다. 링크 동작을 테스트할 때만 `--interactive`와 임시 `XDG_CONFIG_HOME`을 함께 쓴다.
+
+## 앱 아이콘
+
+`app-icons/`의 아이콘을 추가하거나 고칠 때 따른다.
+
+- 아이콘은 Claude Design 캔버스 [App icons](https://claude.ai/artifact/DcuQUTgugaG86NyvjJRJor)
+  (slug `6630fdcd-e1ca-4b01-aa85-b3ec33ff3a51`)에서 작업한다. artboard `project/<이름>.dc.html`이 `app-icons/<이름>.svg`다.
+  `Main.dc.html`(base)은 몸체만 있는 빈 바탕이고, 새 아이콘은 이것을 복제해 시작한다.
+- 저장소의 SVG가 원본이다. `apply-app-icons`는 캔버스를 읽지 못한다. 캔버스에서 바꾼 아이콘은 artboard를 읽어
+  그 안의 `<svg>` 요소를 그대로 `app-icons/<이름>.svg`에 쓴다. 저장소에서 바꾼 아이콘은 반대로 artboard의 `<svg>`를 바꾼다.
+- SVG는 `width="1024" height="1024" viewBox="0 0 1024 1024"`이고, 몸체(824×824)는 (100, 100)에 둔다. 몸체 밖은 투명하다.
+  내용에 맞춰 viewBox를 줄이면 Dock에서 아이콘이 다른 앱보다 크게 보인다. 몸체 밖으로 나가는 그림은 `clipPath`로 자른다.
+- 빈 요소도 `<path ...></path>`처럼 닫는 태그로 쓴다. artboard 규칙과 맞춰 캔버스와 그대로 주고받기 위해서다.
+- 아이콘을 바꾸거나 더하면 테스트(`functions/app-icons/tests`)가 저장소의 모든 SVG를 렌더링해 크기를 확인한다.
+
+## shapeflow
+
+- 이 프로젝트는 shapeflow(Shape → Build → Close)를 따른다.
+- main에서 변경을 요청받았을 때, 그것이 버그 수정 같은 작은 변경이 아니라 무엇을 만들지 정해야 하는 작업이면 바로 구현하지 않는다. Shape로 정리하고 `/shapeflow:build`를 쓰도록 권한다. 사용자가 그대로 진행하라고 하면 따른다.
+- `shape/{id}/`는 진행 중인 구상이고, `shape/closed/`는 요청할 때만 읽는다.
+- `build/{id}` 브랜치에서는 `shape/{id}/README.md`가 의뢰서다.
+- SPEC은 `shape/`를 근거로 삼지 않는다.

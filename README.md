@@ -27,6 +27,7 @@ source functions.fish
 | `pm2 ...` | pm2 wrapper. DAG를 설치한 기기에서는 pm2 daemon을 Dagu로만 띄운다 (아래 참고) |
 | `pushover <channel> "message"` | 아이폰으로 알림을 보낸다 |
 | `validate-signing-identity <identity>` | 코드 서명 인증서가 유효한지 확인한다 |
+| `apply-app-icons` | [app-icons/apps.json](app-icons/apps.json)의 앱에 아이콘을 적용한다 (아래 참고) |
 
 ## 환경 변수
 
@@ -73,6 +74,31 @@ DAG가 없는 기기(맥북)와 Dagu step 안에서는 pm2를 그대로 실행�
 `dagu start`가 아니라 `dagu enqueue`를 쓴다. `dagu start`는 명령을 실행한 셸 안에서 DAG를 돌려 그 셸의 권한을 물려받는다.
 막힌 명령을 꼭 실행해야 하면 `command pm2 ...`로 wrapper를 건너뛴다.
 `install-node`가 Node.js 버전을 바꾼 뒤 실행하는 `pm2 update`도 이 wrapper를 거친다.
+
+## 앱 아이콘
+
+Chrome Apps 같은 앱의 아이콘을 macOS Dock의 다른 앱과 같은 모양과 크기로 바꾼다. 맥북에서 쓴다.
+
+1. Claude Design 캔버스 [App icons](https://claude.ai/artifact/DcuQUTgugaG86NyvjJRJor)에서 아이콘을 추가하거나 고친다.
+   새 아이콘은 base artboard를 복제해 시작한다. 바꾼 아이콘은 Claude에게 `app-icons/<이름>.svg`로 옮기게 한다.
+2. [app-icons/apps.json](app-icons/apps.json)에 앱 경로와 아이콘 이름을 적는다. 경로는 절대 경로나 `~/`로 시작한다.
+
+   ```json
+   {
+     "~/Applications/Chrome Apps.localized/Duolingo.app": "duolingo.com"
+   }
+   ```
+
+3. `apply-app-icons`를 실행한다.
+
+`apply-app-icons`는 앱마다 `app-icons/<이름>.svg`를 1024×1024 PNG(`app-icons/<이름>.png`, git 제외)로 렌더링해
+지금 아이콘과 비교한다. 같으면 건너뛰고(`up to date`), 다르면 앱에 정상 종료를 요청해 최대 10초 기다린 뒤 아이콘을
+적용하고(`applied`) 실행 중이던 앱을 다시 연다. 종료가 거부되거나 시간이 지나면 그 앱은 건너뛴다. 하나라도 실패하면
+종료 코드가 1이다. AppKit 작업은 `swift`로 실행하는 [icon.swift](functions/app-icons/icon.swift)가 맡으므로 Xcode나
+Command Line Tools가 필요하다.
+
+SVG는 1024×1024 캔버스에 몸체(824×824)를 (100, 100)에 둔다. macOS는 이미지 전체를 아이콘 칸으로 쓰므로,
+여백 없이 잘라 낸 이미지는 Dock에서 다른 앱보다 크게 보인다. 다른 크기의 SVG는 렌더링하지 않는다.
 
 ## CodexBar hook
 
