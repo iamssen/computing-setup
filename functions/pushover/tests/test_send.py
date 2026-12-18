@@ -46,9 +46,9 @@ sys.exit(int(os.environ.get("TEST_CURL_STATUS", "0")))
             [FISH, "--no-config", "-c", self.source + "pushover $argv", "--", *args],
             env=dict(self.env, **env), text=True, capture_output=True)
 
-    def parameters(self):
+    def parameters(self, endpoint="https://api.pushover.net/1/messages.json"):
         args = json.loads(self.request.read_text())
-        self.assertEqual(args[-1], "https://api.pushover.net/1/messages.json")
+        self.assertEqual(args[-1], endpoint)
         self.assertIn("--fail-with-body", args)
         self.assertLess(int(args[args.index("--max-time") + 1]), 30)
         return dict(args[i + 1].split("=", 1) for i, arg in enumerate(args)
@@ -114,6 +114,79 @@ sys.exit(int(os.environ.get("TEST_CURL_STATUS", "0")))
                                 text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.parameters()["message"], "Dagu: daily job [failed]\n" + error)
+
+    def test_messages_that_look_like_options_are_sent_literally(self):
+        # 옵션은 channel 앞에서만 읽으므로, 변수로 넘긴 message가 '-'로 시작해도 기존처럼 보낸다.
+        for message in ("-x 시세", "--priority", "--", "-h"):
+            with self.subTest(message=message):
+                result = self.run_send("system", message)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.parameters(), {
+                    "token": "fixture-system-token", "user": "fixture-user", "message": message,
+                })
+
+    def test_options_before_channel_add_only_given_fields(self):
+        result = self.run_send("--title", "market 시세 오류", "--url", "https://example.com/1",
+                               "--url-title", "Issue #1", "--priority", "0", "finance", "text")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.parameters(), {
+            "token": "fixture-finance-token", "user": "fixture-user", "message": "text",
+            "priority": "0", "title": "market 시세 오류",
+            "url": "https://example.com/1", "url_title": "Issue #1",
+        })
+
+    def test_emergency_sends_retry_expire_and_tags(self):
+        result = self.run_send("--priority", "2", "--retry", "120", "--expire", "10800",
+                               "--tags", "market-health-check-20261218-123413", "finance", "text")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.parameters(), {
+            "token": "fixture-finance-token", "user": "fixture-user", "message": "text",
+            "priority": "2", "retry": "120", "expire": "10800",
+            "tags": "market-health-check-20261218-123413",
+        })
+
+    def test_invalid_options_do_not_send(self):
+        emergency = ("--priority", "2", "--retry", "120", "--expire", "10800")
+        for options in (("--priority", "3"), ("--priority", "2"),
+                        ("--priority", "2", "--retry", "29", "--expire", "60"),
+                        ("--priority", "2", "--retry", "60", "--expire", "10801"),
+                        ("--priority", "2", "--retry", "x", "--expire", "60"),
+                        ("--retry", "60"), ("--tags", "a"), ("--priority", "1", "--expire", "60"),
+                        emergency + ("--tags", "bad tag"), ("--url-title", "Issue"),
+                        ("--title", "가" * 251), ("--url", "u" * 513),
+                        ("--url", "u", "--url-title", "가" * 101), ("--unknown", "x"),
+                        ("--priority",)):
+            with self.subTest(options=options):
+                result = self.run_send(*options, "finance", "text")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertFalse(self.request.exists())
+
+    def test_options_after_channel_are_not_options(self):
+        result = self.run_send("finance", "--priority", "2")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertFalse(self.request.exists())
+
+    def test_cancel_tag_posts_only_the_token(self):
+        tag = "market-health-check-20261218-123413"
+        result = self.run_send("--cancel-tag", tag, "finance")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.parameters(f"https://api.pushover.net/1/receipts/cancel_by_tag/{tag}.json"),
+                         {"token": "fixture-finance-token"})
+
+    def test_invalid_cancel_does_not_send(self):
+        for args in (("--cancel-tag", "t", "finance", "text"), ("--cancel-tag", "t"),
+                     ("--cancel-tag", "bad/tag", "finance"), ("--cancel-tag", "", "finance"),
+                     ("--cancel-tag", "t", "--priority", "2", "finance"), ("--cancel-tag", "t", "Finance")):
+            with self.subTest(args=args):
+                result = self.run_send(*args)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertFalse(self.request.exists())
+
+    def test_cancel_failure_is_unsuccessful(self):
+        result = self.run_send("--cancel-tag", "t", "finance",
+                               TEST_RESPONSE='{"status":0,"errors":["receipt not found"]}')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("receipt not found", result.stderr)
 
 
 if __name__ == "__main__":

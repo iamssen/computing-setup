@@ -25,7 +25,8 @@ source functions.fish
 | `update-dagu` | Dagu를 업데이트하고 서비스를 다시 시작한다 |
 | `install-dagu-dags` | [dags](dags/)의 DAG를 Dagu에 설치한다 |
 | `pm2 ...` | pm2 wrapper. DAG를 설치한 기기에서는 pm2 daemon을 Dagu로만 띄운다 (아래 참고) |
-| `pushover <channel> "message"` | 아이폰으로 알림을 보낸다 |
+| `pushover [options] <channel> "message"` | 아이폰으로 알림을 보낸다. 옵션은 channel 앞에 둔다: `--priority`, `--title`, `--url`, `--url-title`, emergency(`--priority 2`)의 `--retry`·`--expire`·`--tags` |
+| `pushover --cancel-tag <tag> <channel>` | 그 tag가 붙은 emergency 알림의 반복을 멈춘다 |
 | `validate-signing-identity <identity>` | 코드 서명 인증서가 유효한지 확인한다 |
 | `apply-app-icons` | [app-icons/apps.json](app-icons/apps.json)의 앱에 아이콘을 적용한다 (아래 참고) |
 
