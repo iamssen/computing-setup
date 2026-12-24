@@ -1,0 +1,36 @@
+features:
+- name: AI 사용량 알림
+  runs:
+  - hook: CodexBar
+  pushover:
+  - when: 사용량 한도에 닿음
+    what: 어느 한도인지와 reset 시각
+  - when: 한도가 reset됨
+    what: 그전에 사용량이 높았을 때만 보냅니다
+  - when: 서비스에 장애가 나거나 복구됨
+    what: 장애 상태
+  - when: 사용량을 조회하지 못함
+    what: 오류 내용
+
+commands:
+- computing-setup
+- install-node
+- update-dagu
+- apply-app-icons
+- pushover
+
+skip:
+- schedule: pm2-update
+  reason: 주기 없이 pm2와 install-node가 부름
+- command: setup-dagu
+  reason: 처음 설치할 때만
+- command: check-node-update
+  reason: computing-setup이 부름
+- command: check-dagu-update
+  reason: computing-setup이 부름
+- command: install-dagu-dags
+  reason: deploy가 부름
+- command: validate-signing-identity
+  reason: 다른 명령이 부름
+- command: pm2
+  reason: 평소의 pm2와 같게 씀
